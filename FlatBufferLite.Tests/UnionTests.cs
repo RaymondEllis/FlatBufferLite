@@ -15,7 +15,7 @@ public class UnionTests
 		PointOrSize shape = default;
 
 		Assert.False(shape.HasValue);
-		Assert.Equal(0, shape.Tag);
+		Assert.Equal(PointOrSizeKind.None, shape.Kind);
 		Assert.False(shape.TryGetValue(out Point _));
 		Assert.False(shape.TryGetValue(out Size _));
 	}
@@ -26,7 +26,7 @@ public class UnionTests
 		DirectionOrPoint value = Direction.West;
 
 		Assert.True(value.HasValue);
-		Assert.Equal(1, value.Tag);
+		Assert.Equal(DirectionOrPointKind.Direction, value.Kind);
 		Assert.True(value.TryGetValue(out Direction direction));
 		Assert.Equal(Direction.West, direction);
 		Assert.False(value.TryGetValue(out Point _));
@@ -38,7 +38,7 @@ public class UnionTests
 		DirectionOrPoint value = new Point { X = 11, Y = 12 };
 
 		Assert.True(value.HasValue);
-		Assert.Equal(2, value.Tag);
+		Assert.Equal(DirectionOrPointKind.Point, value.Kind);
 		Assert.True(value.TryGetValue(out Point point));
 		Assert.Equal(11, point.X);
 		Assert.Equal(12, point.Y);
@@ -49,7 +49,7 @@ public class UnionTests
 	public void ContiguousUnion_UnknownTag_IsNone()
 	{
 		PointOrSize shape = default;
-		shape.Tag = 99;
+		shape.Kind = (PointOrSizeKind)99;
 
 		Assert.False(shape.HasValue);
 		Assert.False(shape.TryGetValue(out Point _));
@@ -62,7 +62,7 @@ public class UnionTests
 		PointOrSize shape = new Point { X = 10, Y = 20 };
 
 		Assert.True(shape.HasValue);
-		Assert.Equal(1, shape.Tag);
+		Assert.Equal(PointOrSizeKind.Point, shape.Kind);
 		Assert.True(shape.TryGetValue(out Point point));
 		Assert.Equal(10, point.X);
 		Assert.Equal(20, point.Y);
@@ -75,7 +75,7 @@ public class UnionTests
 		PointOrSize shape = new Size { W = 30, H = 40 };
 
 		Assert.True(shape.HasValue);
-		Assert.Equal(2, shape.Tag);
+		Assert.Equal(PointOrSizeKind.Size, shape.Kind);
 		Assert.True(shape.TryGetValue(out Size size));
 		Assert.Equal(30, size.W);
 		Assert.Equal(40, size.H);
@@ -126,7 +126,7 @@ public class UnionTests
 	[Fact]
 	public void RefUnion_TagValues_AreStable()
 	{
-		Assert.Equal(0, (byte)ShapeKind.NONE);
+		Assert.Equal(0, (byte)ShapeKind.None);
 		Assert.Equal(1, (byte)ShapeKind.Rect);
 		Assert.Equal(2, (byte)ShapeKind.Circle);
 	}
@@ -183,7 +183,7 @@ public class UnionTests
 		var bytes = builder.Finish();
 		var read = SceneRef.GetRootAs(bytes);
 
-		Assert.Equal(ShapeKind.NONE, read.ShapeType);
+		Assert.Equal(ShapeKind.None, read.ShapeType);
 		Assert.False(read.Shape.HasValue);
 		Assert.Equal(0, read.Count);
 	}
@@ -290,7 +290,7 @@ public class UnionTests
 		var bytes = builder.Finish();
 		var read = MixedSceneRef.GetRootAs(bytes);
 
-		Assert.Equal(MixedValueKind.NONE, read.ValueType);
+		Assert.Equal(MixedValueKind.None, read.ValueType);
 		Assert.False(read.Value.HasValue);
 		Assert.Equal(77, read.After);
 	}
@@ -301,7 +301,7 @@ public class UnionTests
 		PlainShape shape = default;
 
 		Assert.False(shape.HasValue);
-		Assert.Equal(PlainShapeKind.NONE, shape.Kind);
+		Assert.Equal(PlainShapeKind.None, shape.Kind);
 		Assert.False(shape.TryGetValue(out PlainCircle _));
 		Assert.False(shape.TryGetValue(out PlainRectangle _));
 	}
@@ -513,8 +513,140 @@ public class UnionTests
 		Assert.NotNull(read.Name);
 		Assert.Equal("empty"u8.ToArray(), read.Name);
 		Assert.False(read.Shape.HasValue);
-		Assert.Equal(PlainShapeKind.NONE, read.Shape.Kind);
+		Assert.Equal(PlainShapeKind.None, read.Shape.Kind);
 		Assert.Null(read.Shape.PlainCircle);
 		Assert.Null(read.Shape.PlainRectangle);
+	}
+
+	[Fact]
+	public void ContiguousUnion_DirectAccess_DoesNotAllocate()
+	{
+		PointOrSize shape = new Point { X = 1, Y = 2 };
+
+		int total = 0;
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		for (int i = 0; i < 1000; i++)
+			total += shape.AsPoint.X + shape.AsPoint.Y;
+		long after = GC.GetAllocatedBytesForCurrentThread();
+
+		Assert.Equal(3000, total);
+		Assert.Equal(0, after - before);
+	}
+
+	[Fact]
+	public void ContiguousUnion_PropertyPattern_BindsPayloadOnce()
+	{
+		PointOrSize shape = new Point { X = 6, Y = 7 };
+
+		int value = shape switch
+		{
+			{ Kind: PointOrSizeKind.Point, AsPoint: var p } => p.X * p.Y,
+			{ Kind: PointOrSizeKind.Size, AsSize: var s } => s.W * s.H,
+			_ => 0,
+		};
+
+		Assert.Equal(42, value);
+	}
+
+	[Fact]
+	public void ContiguousUnion_KindSwitch_DirectAccessor()
+	{
+		PointOrSize shape = new Size { W = 8, H = 9 };
+
+		int value = shape.Kind switch
+		{
+			PointOrSizeKind.Point => shape.AsPoint.X * shape.AsPoint.Y,
+			PointOrSizeKind.Size => shape.AsSize.W * shape.AsSize.H,
+			_ => 0,
+		};
+
+		Assert.Equal(72, value);
+	}
+
+	[Fact]
+	public void RefUnion_DirectAccessors_Work()
+	{
+		Span<byte> buffer = stackalloc byte[SceneRef.GetMaxSize(nameByteCount: 0)];
+		var builder = new FlatBufferBuilder(buffer);
+
+		var rect = RectRef.Create(ref builder, w: 3.0f, h: 7.0f);
+		SceneRef.Create(ref builder, shapeType: ShapeKind.Rect, shape: rect.BufferPos);
+
+		var bytes = builder.Finish();
+		var read = SceneRef.GetRootAs(bytes);
+
+		Assert.Equal(ShapeKind.Rect, read.Shape.Kind);
+		Assert.Equal(3.0f, read.Shape.AsRect.W);
+		Assert.Equal(7.0f, read.Shape.AsRect.H);
+	}
+
+	[Fact]
+	public void RefUnion_PropertyPattern_BindsPayloadOnce()
+	{
+		Span<byte> buffer = stackalloc byte[SceneRef.GetMaxSize(nameByteCount: 0)];
+		var builder = new FlatBufferBuilder(buffer);
+
+		var rect = RectRef.Create(ref builder, w: 3.0f, h: 7.0f);
+		SceneRef.Create(ref builder, shapeType: ShapeKind.Rect, shape: rect.BufferPos);
+
+		var bytes = builder.Finish();
+		var read = SceneRef.GetRootAs(bytes);
+
+		float area = read.Shape switch
+		{
+			{ Kind: ShapeKind.Rect, AsRect: var r } => r.W * r.H,
+			{ Kind: ShapeKind.Circle, AsCircle: var c } => c.R,
+			_ => 0f,
+		};
+
+		Assert.Equal(21.0f, area);
+	}
+
+	[Fact]
+	public void RefUnion_KindSwitch_DirectAccessor()
+	{
+		Span<byte> buffer = stackalloc byte[SceneRef.GetMaxSize(nameByteCount: 0)];
+		var builder = new FlatBufferBuilder(buffer);
+
+		var circle = CircleRef.Create(ref builder, r: 5.5f);
+		SceneRef.Create(ref builder, shapeType: ShapeKind.Circle, shape: circle.BufferPos);
+
+		var bytes = builder.Finish();
+		var read = SceneRef.GetRootAs(bytes);
+
+		float area = read.Shape.Kind switch
+		{
+			ShapeKind.Rect => read.Shape.AsRect.W * read.Shape.AsRect.H,
+			ShapeKind.Circle => read.Shape.AsCircle.R,
+			_ => 0f,
+		};
+
+		Assert.Equal(5.5f, area);
+	}
+
+	[Fact]
+	public void PlainUnion_PropertyPattern_BindsPayloadOnce()
+	{
+		PlainShape shape = new PlainCircle { Radius = 6.25f };
+
+		float radius = shape switch
+		{
+			{ Kind: PlainShapeKind.PlainCircle, AsPlainCircle: var c } => c.Radius,
+			{ Kind: PlainShapeKind.PlainRectangle, AsPlainRectangle: var r } => r.Width,
+			_ => 0f,
+		};
+
+		Assert.Equal(6.25f, radius);
+	}
+
+	[Fact]
+	public void PlainUnion_DirectAccessors_Work()
+	{
+		var rectangle = new PlainRectangle { Width = 3.5f, Height = 8.25f };
+		PlainShape shape = rectangle;
+
+		Assert.Equal(PlainShapeKind.PlainRectangle, shape.Kind);
+		Assert.Equal(3.5f, shape.AsPlainRectangle.Width);
+		Assert.Equal(8.25f, shape.AsPlainRectangle.Height);
 	}
 }

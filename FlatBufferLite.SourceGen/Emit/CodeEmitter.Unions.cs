@@ -33,7 +33,7 @@ public sealed partial class CodeEmitter
 		_w.AppendLine();
 		EmitSchemaComment("union", u.Name, u.Name + "Kind", u.Location);
 		_w.OpenBlock("public enum " + u.Name + "Kind : byte");
-		_w.AppendLine("NONE = 0,");
+		_w.AppendLine("None = 0,");
 		foreach (var m in u.Members)
 			_w.Append(m.Name).Append(" = ").Append(m.Tag).AppendLine(",");
 		_w.CloseBlock();
@@ -95,18 +95,20 @@ public sealed partial class CodeEmitter
 
 		_w.AppendLine();
 		EmitSchemaComment("union", u.Name, u.Name, u.Location);
-		_w.AppendLine("[Union]");
 		EmitStructLayoutExplicit(totalSize);
-		_w.AppendLine("public struct " + u.Name + " : IUnion");
+		_w.AppendLine("public struct " + u.Name);
 		_w.OpenBlock();
-		EmitFieldOffsetField(tagOffset, "byte", "Tag");
+		EmitFieldOffsetField(tagOffset, u.Name + "Kind", "Kind");
 		foreach (var m in u.Members)
-			EmitFieldOffsetField(0, m.TypeName, m.Name);
+			EmitFieldOffsetField(0, "private", m.TypeName, "_" + m.Name);
+		_w.AppendLine();
+		foreach (var m in u.Members)
+			_w.Append("public readonly ").Append(m.TypeName).Append(" As").Append(m.Name).Append(" => _").Append(m.Name).AppendLine(";");
 		_w.AppendLine();
 		_w.AppendLine("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");");
-		_w.OpenBlock("public readonly bool HasValue => Tag switch");
+		_w.OpenBlock("public readonly bool HasValue => Kind switch");
 		foreach (var m in u.Members)
-			_w.Append(m.Tag).AppendLine(" => true,");
+			_w.Append(u.Name).Append("Kind.").Append(m.Name).AppendLine(" => true,");
 		_w.AppendLine("_ => false,");
 		_w.CloseBlock(";");
 		foreach (var m in u.Members)
@@ -115,8 +117,8 @@ public sealed partial class CodeEmitter
 			_w.Append("public ").Append(u.Name).Append('(').Append(m.TypeName).AppendLine(" value)");
 			_w.OpenBlock();
 			_w.Append("var u = default(").Append(u.Name).AppendLine(");");
-			_w.Append("u.").Append(m.Name).AppendLine(" = value;");
-			_w.Append("u.Tag = ").Append(m.Tag).AppendLine(";");
+			_w.Append("u._").Append(m.Name).AppendLine(" = value;");
+			_w.Append("u.Kind = ").Append(u.Name).Append("Kind.").Append(m.Name).AppendLine(";");
 			_w.AppendLine("this = u;");
 			_w.CloseBlock();
 			_w.AppendLine();
@@ -124,7 +126,7 @@ public sealed partial class CodeEmitter
 			_w.AppendLine();
 			_w.Append("public readonly bool TryGetValue(out ").Append(m.TypeName).AppendLine(" value)");
 			_w.OpenBlock();
-			_w.Append("if (Tag == ").Append(m.Tag).Append(") { value = ").Append(m.Name).AppendLine("; return true; }");
+			_w.Append("if (Kind == ").Append(u.Name).Append("Kind.").Append(m.Name).Append(") { value = _").Append(m.Name).AppendLine("; return true; }");
 			_w.AppendLine("value = default;");
 			_w.AppendLine("return false;");
 			_w.CloseBlock();
@@ -137,34 +139,35 @@ public sealed partial class CodeEmitter
 		string refUnionName = RefUnionName(u);
 		_w.AppendLine();
 		EmitSchemaComment("union", u.Name, refUnionName, u.Location);
-		_w.AppendLine("[Union]");
-		_w.AppendLine("public readonly ref struct " + refUnionName + " : IUnion");
+		_w.AppendLine("public readonly ref struct " + refUnionName);
 		_w.OpenBlock();
 		EmitReadonlyField("Span<byte>", "_buf");
 		EmitReadonlyField("int", "_pos");
-		EmitPublicReadonlyField("byte", "Tag");
-		_w.Append("public ").Append(refUnionName).AppendLine("(Span<byte> buffer, int position, byte tag) { _buf = buffer; _pos = position; Tag = tag; }");
+		EmitPublicReadonlyField(u.Name + "Kind", "Kind");
+		_w.Append("public ").Append(refUnionName).Append("(Span<byte> buffer, int position, ").Append(u.Name).Append("Kind kind) { _buf = buffer; _pos = position; Kind = kind; }").AppendLine();
 		foreach (var m in u.Members)
 		{
 			if (!_schema.ByName.TryGetValue(m.TypeName, out var memberDef) || memberDef is not TableDef)
 				continue;
 			if (allTables)
 			{
-				_w.Append("public ").Append(refUnionName).Append('(').Append(m.TypeName).Append("Ref").Append(" value) { _buf = value.Buffer; _pos = value.BufferPos; Tag = ").Append(m.Tag).AppendLine("; }");
+				_w.Append("public ").Append(refUnionName).Append('(').Append(m.TypeName).Append("Ref").Append(" value) { _buf = value.Buffer; _pos = value.BufferPos; Kind = ").Append(u.Name).Append("Kind.").Append(m.Name).AppendLine("; }");
 				_w.Append("public static implicit operator ").Append(refUnionName).Append('(').Append(m.TypeName).Append("Ref value) => new(value);").AppendLine();
 			}
 		}
 		_w.AppendLine("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");");
-		_w.AppendLine("public bool HasValue => Tag != 0 && _pos > 0;");
+		_w.Append("public bool HasValue => Kind != ").Append(u.Name).AppendLine("Kind.None && _pos > 0;");
 		foreach (var m in u.Members)
 		{
 			if (!_schema.ByName.TryGetValue(m.TypeName, out var memberDef) || memberDef is not TableDef)
 				continue;
 
 			_w.AppendLine();
+			_w.Append("public ").Append(m.TypeName).Append("Ref As").Append(m.Name).Append(" => new ").Append(m.TypeName).AppendLine("Ref(_buf, _pos);");
+			_w.AppendLine();
 			_w.Append("public bool TryGetAs").Append(m.Name).Append("(out ").Append(m.TypeName).AppendLine("Ref value)");
 			_w.OpenBlock();
-			_w.Append("if (Tag != ").Append(m.Tag).AppendLine(") { value = default; return false; }");
+			_w.Append("if (Kind != ").Append(u.Name).Append("Kind.").Append(m.Name).AppendLine(") { value = default; return false; }");
 			_w.Append("value = new ").Append(m.TypeName).AppendLine("Ref(_buf, _pos);");
 			_w.AppendLine("return true;");
 			_w.CloseBlock();
@@ -219,14 +222,13 @@ public sealed partial class CodeEmitter
 
 		_w.AppendLine();
 		EmitSchemaComment("union", u.Name, u.Name + " plain struct", u.Location);
-		_w.AppendLine("[Union]");
 
 		if (allBlittable)
 		{
 			int kindOffset = maxSize;
 			int totalSize = AlignUp(kindOffset + 1, maxAlign > 0 ? maxAlign : 1);
 			EmitStructLayoutExplicit(totalSize);
-			_w.AppendLine("public readonly partial struct " + u.Name + " : IUnion");
+			_w.AppendLine("public readonly partial struct " + u.Name);
 			_w.OpenBlock();
 			EmitFieldOffsetField(kindOffset, "public readonly", u.Name + "Kind", "Kind");
 			foreach (var m in u.Members)
@@ -236,8 +238,15 @@ public sealed partial class CodeEmitter
 				EmitFieldOffsetField(0, "public readonly", memberType, m.Name);
 			}
 			_w.AppendLine();
+			foreach (var m in u.Members)
+			{
+				if (!TryGetPlainUnionMemberType(m, out string memberType, out _))
+					continue;
+				_w.Append("public readonly ").Append(memberType).Append(" As").Append(m.Name).Append(" => ").Append(m.Name).AppendLine(";");
+			}
+			_w.AppendLine();
 			_w.AppendLine("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");");
-			_w.Append("public readonly bool HasValue => Kind != ").Append(u.Name).AppendLine("Kind.NONE;");
+			_w.Append("public readonly bool HasValue => Kind != ").Append(u.Name).AppendLine("Kind.None;");
 			foreach (var m in u.Members)
 			{
 				if (!TryGetPlainUnionMemberType(m, out string memberType, out _))
@@ -263,7 +272,7 @@ public sealed partial class CodeEmitter
 		}
 		else
 		{
-			_w.AppendLine("public readonly partial struct " + u.Name + " : IUnion");
+			_w.AppendLine("public readonly partial struct " + u.Name);
 			_w.OpenBlock();
 			EmitPublicReadonlyField(u.Name + "Kind", "Kind");
 			foreach (var m in u.Members)
@@ -271,6 +280,13 @@ public sealed partial class CodeEmitter
 				if (!TryGetPlainUnionMemberType(m, out string memberType, out _))
 					continue;
 				EmitPublicReadonlyField(memberType + "?", m.Name);
+			}
+			_w.AppendLine();
+			foreach (var m in u.Members)
+			{
+				if (!TryGetPlainUnionMemberType(m, out string memberType, out _))
+					continue;
+				_w.Append("public readonly ").Append(memberType).Append(" As").Append(m.Name).Append(" => ").Append(m.Name).AppendLine(".GetValueOrDefault();");
 			}
 			_w.AppendLine();
 			_w.AppendLine("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");");

@@ -388,13 +388,12 @@ public sealed partial class CodeEmitter
 		string source = "__" + fieldName + "Source";
 		string previous = "__" + fieldName + "Previous";
 		string target = "__" + fieldName + "Target";
-		bool refUnion = _refUnions.Contains(union.Name);
 		_w.Append("var ").Append(source).Append(" = ").Append(fieldName).AppendLine(";");
 		_w.Append("var ").Append(previous).Append(" = value.").Append(fieldName).AppendLine(";");
 		_w.Append("var ").Append(target).Append(" = default(").Append(union.Name).AppendLine(");");
 		_w.Append("if (").Append(source).AppendLine(".HasValue)");
 		_w.OpenBlock();
-		_w.Append("switch (").Append(fieldName).AppendLine("Type)");
+		_w.Append("switch (").Append(source).AppendLine(".Kind)");
 		_w.AppendLine("{");
 		foreach (var member in union.Members)
 		{
@@ -407,35 +406,20 @@ public sealed partial class CodeEmitter
 			_w.IncreaseIndent();
 			if (memberKind == PlainUnionMemberKind.PlainTable)
 			{
-				_w.Append("if (").Append(source).Append(".TryGetAs").Append(memberName).Append("(out var ").Append(refLocal).AppendLine("))");
-				_w.OpenBlock();
-				_w.Append("var ").Append(valueLocal).Append(" = ").Append(previous).Append('.').Append(memberName).AppendLine(".GetValueOrDefault();");
+				_w.Append("var ").Append(refLocal).Append(" = ").Append(source).Append(".As").Append(memberName).AppendLine(";");
+				_w.Append("var ").Append(valueLocal).Append(" = ").Append(previous).Append(".As").Append(memberName).AppendLine(";");
 				_w.Append(refLocal).Append(".ToPlain(ref ").Append(valueLocal).AppendLine(");");
 				_w.Append(target).Append(" = new(in ").Append(valueLocal).AppendLine(");");
-				_w.CloseBlock();
 			}
 			else if (memberKind == PlainUnionMemberKind.AutoPlain)
 			{
-				_w.Append("if (").Append(source).Append(".TryGetAs").Append(memberName).Append("(out var ").Append(refLocal).AppendLine("))");
-				_w.OpenBlock();
+				_w.Append("var ").Append(refLocal).Append(" = ").Append(source).Append(".As").Append(memberName).AppendLine(";");
 				_w.Append("var ").Append(valueLocal).Append(" = default(").Append(memberType).AppendLine(");");
 				_w.Append(refLocal).Append(".ToPlain(ref ").Append(valueLocal).AppendLine(");");
 				if (IsBlittablePlainUnion(union))
 					_w.Append(target).Append(" = new(").Append(valueLocal).AppendLine(");");
 				else
-				{
-					_w.Append(target).Append(".Kind = ").Append(union.Name).Append("Kind.").Append(memberName).AppendLine(";");
-					_w.Append(target).Append('.').Append(memberName).Append(" = ").Append(valueLocal).AppendLine(";");
-				}
-				_w.CloseBlock();
-			}
-			else if (!refUnion)
-			{
-				_w.Append("if (").Append(source).Append(".TryGetValue(out ").Append(memberType).Append(' ').Append(valueLocal).AppendLine("))");
-				_w.OpenBlock();
-				_w.Append(target).Append(".Kind = ").Append(union.Name).Append("Kind.").Append(memberName).AppendLine(";");
-				_w.Append(target).Append('.').Append(memberName).Append(" = ").Append(valueLocal).AppendLine(";");
-				_w.CloseBlock();
+					_w.Append(target).Append(" = new(in ").Append(valueLocal).AppendLine(");");
 			}
 			_w.DecreaseIndent();
 			_w.AppendLine("break;");
@@ -466,34 +450,10 @@ public sealed partial class CodeEmitter
 			string valueLocal = local + memberName;
 			_w.Append("case ").Append(union.Name).Append("Kind.").Append(memberName).AppendLine(":");
 			_w.IncreaseIndent();
-			if (memberKind == PlainUnionMemberKind.PlainTable)
+			if (memberKind == PlainUnionMemberKind.PlainTable || memberKind == PlainUnionMemberKind.AutoPlain)
 			{
-				_w.Append("if (").Append(source).Append('.').Append(memberName).AppendLine(".HasValue)");
-				_w.OpenBlock();
-				_w.Append("var ").Append(valueLocal).Append(" = ").Append(source).Append('.').Append(memberName).AppendLine(".GetValueOrDefault();");
+				_w.Append("var ").Append(valueLocal).Append(" = ").Append(source).Append(".As").Append(memberName).AppendLine(";");
 				_w.Append(local).Append(" = ").Append(member.TypeName).Append(".Serialize(ref builder, in ").Append(valueLocal).AppendLine(").BufferPos;");
-				_w.CloseBlock();
-				_w.AppendLine("else");
-				_w.OpenBlock();
-				_w.Append(typeLocal).AppendLine(" = default;");
-				_w.CloseBlock();
-			}
-			else if (memberKind == PlainUnionMemberKind.AutoPlain)
-			{
-				if (IsBlittablePlainUnion(union))
-					_w.Append(local).Append(" = ").Append(member.TypeName).Append(".Serialize(ref builder, in ").Append(source).Append('.').Append(memberName).AppendLine(").BufferPos;");
-				else
-				{
-					_w.Append("if (").Append(source).Append('.').Append(memberName).AppendLine(".HasValue)");
-					_w.OpenBlock();
-					_w.Append("var ").Append(valueLocal).Append(" = ").Append(source).Append('.').Append(memberName).AppendLine(".GetValueOrDefault();");
-					_w.Append(local).Append(" = ").Append(member.TypeName).Append(".Serialize(ref builder, in ").Append(valueLocal).AppendLine(").BufferPos;");
-					_w.CloseBlock();
-					_w.AppendLine("else");
-					_w.OpenBlock();
-					_w.Append(typeLocal).AppendLine(" = default;");
-					_w.CloseBlock();
-				}
 			}
 			else
 			{

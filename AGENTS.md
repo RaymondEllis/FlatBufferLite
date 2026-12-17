@@ -11,7 +11,7 @@
 - `unsafe` code is allowed, only when necessary for performance.
 - Fields over properties, the performance difference with properties is significant.
 - Structs over classes, unless reference semantics are required, structs can be more efficient in avoiding heap allocations and GC overhead.
-- Target .NET 10, Windows and Linux, best if we can be fully cross platform and no native libs.
+- Target .NET 11, Windows and Linux, best if we can be fully cross platform and no native libs.
 - KISS
 
 ## Docs
@@ -22,5 +22,5 @@ See `README.md` for project overview, use this before searching the codebase to 
 https://flatbuffers.dev/
 
 ### C# Unions
-https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union
-As of .NET 10 we need our own interfaces to match the coming union support.
+Microsoft messed-up their Union implementation, it's trash, boxes and no re struct support.
+Do not use C# 15 Unions.

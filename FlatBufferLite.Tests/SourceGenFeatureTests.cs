@@ -656,9 +656,12 @@ public class SourceGenFeatureTests
 			""";
 		var schema = new SchemaParser(source).Parse();
 		var code = new SourceGen.Emit.CodeEmitter(schema).Emit();
-		Assert.Contains("public struct PointOrSize : IUnion", code);
+		Assert.Contains("public struct PointOrSize", code);
+		Assert.Contains("[FieldOffset(8)] public PointOrSizeKind Kind;", code);
+		Assert.Contains("public readonly Point AsPoint => _Point;", code);
+		Assert.Contains("public readonly Size AsSize => _Size;", code);
 		Assert.Contains("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");", code);
-		Assert.Contains("public readonly bool HasValue => Tag switch", code);
+		Assert.Contains("public readonly bool HasValue => Kind switch", code);
 		Assert.Contains("public readonly bool TryGetValue(out Point value)", code);
 		Assert.Contains("public readonly bool TryGetValue(out Size value)", code);
 		Assert.Contains("public static implicit operator PointOrSize(Point value) => new(value);", code);
@@ -676,15 +679,17 @@ public class SourceGenFeatureTests
 			""";
 		var schema = new SchemaParser(source).Parse();
 		var code = new SourceGen.Emit.CodeEmitter(schema).Emit();
-		Assert.Contains("[Union]", code);
-		Assert.Contains("public readonly ref struct MixedRef : IUnion", code);
+		Assert.Contains("public readonly ref struct MixedRef", code);
+		Assert.Contains("public readonly MixedKind Kind;", code);
 		Assert.Contains("public object? Value => throw new NotImplementedException(\"No boxing allowed.\");", code);
+		Assert.Contains("public CircleRef AsCircle => new CircleRef(_buf, _pos);", code);
 		Assert.Contains("public bool TryGetAsCircle(out CircleRef value)", code);
 		Assert.Contains("[StructLayout(LayoutKind.Explicit", code);
-		Assert.Contains("public readonly partial struct Mixed : IUnion", code);
+		Assert.Contains("public readonly partial struct Mixed", code);
 		Assert.Contains("[FieldOffset(0)] public readonly Point Point;", code);
 		Assert.Contains("[FieldOffset(0)] public readonly Circle Circle;", code);
 		Assert.Contains("public Mixed(Circle value)", code);
+		Assert.Contains("public readonly Circle AsCircle => Circle;", code);
 		Assert.Contains("public readonly bool TryGetValue(out Circle value)", code);
 	}
 

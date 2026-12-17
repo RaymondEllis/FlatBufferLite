@@ -13,7 +13,7 @@
 
   <PropertyGroup>
     <PackageId>FlatBufferLite.SourceGen</PackageId>
-    <Version>0.0.4</Version>
+    <Version>0.0.5</Version>
     <Authors>Raymond Ellis</Authors>
     <Description>Source generator for FlatBufferLite — generates C# types from .fbs schemas.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -138,16 +138,43 @@ if (entry.IsValid) { /* found */ }
 
 ## Unions
 
-- **All struct/enum members** → value-type union with `TryGetValue`
-- **Contains table members** → `readonly ref struct` with `TryGetAs{Member}` methods
+Generated unions are zero-boxing tagged value/ref structs, not C# language unions.
+
+- **Struct/enum members** → value struct with `Kind`, `As{Member}`, and `TryGetValue(out T)`
+- **Table members** → `readonly ref struct` with `Kind`, `As{Member}`, and `TryGetAs{Member}(out TRef)`
+
+`As{Member}` is valid when `Kind` matches that member. `Value` throws to prevent boxing.
 
 ```csharp
 // Value union
-var shape = PointOrSize.FromPoint(new Point { X = 1, Y = 2 });
-if (shape.TryGetValue(out Point p)) { ... }
+int area = shape switch
+{
+    { Kind: PointOrSizeKind.Point, AsPoint: var p } => p.X * p.Y,
+    { Kind: PointOrSizeKind.Size, AsSize: var s } => s.W * s.H,
+    _ => 0,
+};
+
+if (shape.TryGetValue(out Point point)) { ... }
 
 // Ref union
+float area = scene.Shape switch
+{
+    { Kind: ShapeKind.Rect, AsRect: var r } => r.W * r.H,
+    _ => 0f,
+};
+
 if (scene.Shape.TryGetAsCircle(out var circle)) { ... }
+```
+
+Or switch on `Kind` directly:
+
+```csharp
+int area = shape.Kind switch
+{
+    PointOrSizeKind.Point => shape.AsPoint.X * shape.AsPoint.Y,
+    PointOrSizeKind.Size => shape.AsSize.W * shape.AsSize.H,
+    _ => 0,
+};
 ```
 
 ---

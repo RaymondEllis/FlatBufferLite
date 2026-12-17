@@ -307,7 +307,7 @@ public class AllTypesTests
 		var wu = WithUnionRef.Create(ref b);
 		var read = new WithUnionRef(buf, wu.BufferPos);
 
-		Assert.Equal(ShapeKind.NONE, read.ShapeType);
+		Assert.Equal(ShapeKind.None, read.ShapeType);
 		Assert.False(read.Shape.HasValue);
 	}
 
@@ -325,5 +325,20 @@ public class AllTypesTests
 
 		Assert.Equal("sentinel", read.Tag.ToString());
 		Assert.Equal(ShapeKind.Circle, read.ShapeType);
+	}
+
+	[Fact]
+	public void Union_DirectAccessors_Work()
+	{
+		Span<byte> buf = stackalloc byte[WithUnionRef.GetMaxSize(nameByteCount: 0, tagByteCount: 0)];
+		var b = new FlatBufferBuilder(buf);
+
+		var cb = CircleRef.Create(ref b, radius: 5.0f);
+		var wu = WithUnionRef.Create(ref b, shapeType: ShapeKind.Circle, shape: cb.BufferPos);
+		var read = new WithUnionRef(buf, wu.BufferPos);
+
+		var s = read.Shape;
+		Assert.Equal(ShapeKind.Circle, s.Kind);
+		Assert.Equal(5.0f, s.AsCircle.Radius);
 	}
 }

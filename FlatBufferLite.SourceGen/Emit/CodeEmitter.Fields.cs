@@ -76,7 +76,7 @@ public sealed partial class CodeEmitter
 			{
 				_w.Append("public ").Append(unionTypeName).Append(' ').Append(propName)
 				.Append(" => new ").Append(unionTypeName).Append("(_buf, Vtable.ReadIndirect(_buf, _pos, ").Append(dataVto)
-				.Append("), Vtable.Read<byte>(_buf, _pos, ").Append(typeVto).AppendLine(", 0));");
+				.Append("), (").Append(unionName).Append("Kind)Vtable.Read<byte>(_buf, _pos, ").Append(typeVto).AppendLine(", 0));");
 			}
 			else
 			{
